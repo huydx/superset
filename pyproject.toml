@@ -496,6 +496,144 @@ docstring-code-format = false
 # enabled.
 docstring-code-line-length = "dynamic"
 
+[tool.importlinter]
+# Architectural boundaries for the Python package, enforced by import-linter.
+#
+# The contracts below encode the intended dependency direction:
+#
+#     views -> commands -> daos -> models
+#
+# with `sql`, `db_engine_specs` and `utils` sitting below the request-handling
+# stack, and `mcp_service` acting as a leaf that the application layers do not
+# depend on: only the CLI command and the extension wiring that launch or mount
+# the service reference it.
+#
+# All contracts set `allow_indirect_imports`, so they constrain direct imports
+# only. Indirect chains cannot be constrained because `superset/__init__.py`
+# pulls in the app factory and `superset.config` imports the event logger (which
+# imports `superset.views.core`), which makes almost every module reachable from
+# every other one. Tightening those two edges is what would allow the contracts
+# below to be upgraded to a `layers` contract.
+#
+# Every `ignore_imports` entry is a known violation, kept so the contracts pass
+# while preventing new violations. The list is a ratchet: entries may be removed
+# as the imports are untangled, never added.
+root_package = "superset"
+include_external_packages = false
+
+[[tool.importlinter.contracts]]
+name = "Commands do not import views"
+type = "forbidden"
+source_modules = ["superset.commands"]
+forbidden_modules = ["superset.views"]
+allow_indirect_imports = true
+ignore_imports = [
+    # Chart/SQL Lab commands reuse response-shaping helpers that live with the
+    # legacy views instead of in a shared module.
+    "superset.commands.chart.warm_up_cache -> superset.views.utils",
+    "superset.commands.database.uploaders.base -> superset.views.database.validators",
+    "superset.commands.explore.get -> superset.views.utils",
+    "superset.commands.sql_lab.export -> superset.views.utils",
+    "superset.commands.sql_lab.results -> superset.views.utils",
+    "superset.commands.tag.delete -> superset.views.base",
+]
+
+[[tool.importlinter.contracts]]
+name = "DAOs do not import views or commands"
+type = "forbidden"
+source_modules = ["superset.daos"]
+forbidden_modules = ["superset.views", "superset.commands"]
+allow_indirect_imports = true
+ignore_imports = [
+    # DAOs raise command-layer exceptions and reach for view helpers.
+    "superset.daos.chart -> superset.commands.chart.exceptions",
+    "superset.daos.dashboard -> superset.commands.dashboard.exceptions",
+    "superset.daos.database -> superset.commands.database.ssh_tunnel.exceptions",
+    "superset.daos.dataset -> superset.views.base",
+    "superset.daos.tag -> superset.commands.tag.exceptions",
+    "superset.daos.tag -> superset.commands.tag.utils",
+    "superset.daos.tasks -> superset.commands.tasks.exceptions",
+]
+
+[[tool.importlinter.contracts]]
+name = "Models do not import views, commands or DAOs"
+type = "forbidden"
+source_modules = ["superset.models"]
+forbidden_modules = ["superset.views", "superset.commands", "superset.daos"]
+allow_indirect_imports = true
+ignore_imports = [
+    "superset.models.core -> superset.commands.database.exceptions",
+    "superset.models.core -> superset.views.base",
+    "superset.models.dashboard -> superset.daos.datasource",
+    "superset.models.slice -> superset.daos.datasource",
+]
+
+[[tool.importlinter.contracts]]
+name = "SQL parsing and execution is independent of the request-handling stack"
+type = "forbidden"
+source_modules = ["superset.sql"]
+forbidden_modules = [
+    "superset.views",
+    "superset.commands",
+    "superset.daos",
+]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "Engine specs are independent of the request-handling stack"
+type = "forbidden"
+source_modules = ["superset.db_engine_specs"]
+forbidden_modules = [
+    "superset.views",
+    "superset.commands",
+    "superset.daos",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "superset.db_engine_specs.base -> superset.daos.key_value",
+]
+
+[[tool.importlinter.contracts]]
+name = "Utils do not depend on views or commands"
+type = "forbidden"
+source_modules = ["superset.utils"]
+forbidden_modules = [
+    "superset.views",
+    "superset.commands",
+]
+allow_indirect_imports = true
+ignore_imports = [
+    "superset.utils.date_parser -> superset.commands.chart.exceptions",
+    "superset.utils.log -> superset.views.core",
+    "superset.utils.pdf -> superset.commands.report.exceptions",
+]
+
+[[tool.importlinter.contracts]]
+name = "The MCP service is a leaf consumer of the application"
+type = "forbidden"
+source_modules = [
+    "superset.cli",
+    "superset.commands",
+    "superset.core",
+    "superset.daos",
+    "superset.db_engine_specs",
+    "superset.models",
+    "superset.security",
+    "superset.sql",
+    "superset.tasks",
+    "superset.utils",
+    "superset.views",
+]
+forbidden_modules = ["superset.mcp_service"]
+allow_indirect_imports = true
+ignore_imports = [
+    # Entry points that launch or mount the service instead of consuming it as
+    # a library. These are by design, unlike the ratchet entries above.
+    "superset.cli.mcp -> superset.mcp_service.server",
+    "superset.core.mcp.core_mcp_injection -> superset.mcp_service.app",
+    "superset.core.mcp.core_mcp_injection -> superset.mcp_service.auth",
+]
+
 [tool.liccheck]
 requirement_txt_file = "requirements/base.txt"
 authorized_licenses = [

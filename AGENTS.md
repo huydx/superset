@@ -171,6 +171,11 @@ The Developer Portal auto-generates MDX documentation from Storybook stories. **
 
 ## Architecture Patterns
 
+### Module Boundaries
+- **Dependency direction**: `views` → `commands` → `daos` → `models`; `sql`, `db_engine_specs` and `utils` sit below that stack; the application layers do not import `mcp_service` (only the CLI command and extension wiring that launch it do)
+- **Enforced by import-linter** - contracts live in `[tool.importlinter]` in `pyproject.toml` and run via `pre-commit run import-linter`
+- **`ignore_imports` is a ratchet** - each entry is a known pre-existing violation; remove entries as imports are untangled, never add new ones. Move shared helpers down the stack instead
+
 ### Security & Features
 - **Security model**: see the top-level [Security and Threat Model](#security-and-threat-model) section and [`SECURITY.md`](SECURITY.md)
 - **RBAC**: Role-based access via Flask-AppBuilder
